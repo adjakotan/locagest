@@ -35,11 +35,15 @@ class LeaseController extends Controller
     public function store(StoreLeaseRequest $request): JsonResponse
     {
         $data = $request->validated();
-        // RG01 : le logement et le locataire doivent appartenir au propriétaire connecté.
-        $this->authorize('update', Unit::findOrFail($data['unit_id']));
-        $this->authorize('view', Tenant::findOrFail($data['tenant_id']));
+        // RG01 / F07 : logement accessible avec la permission « baux », locataire du même propriétaire.
+        $unit = Unit::with('property')->findOrFail($data['unit_id']);
+        $this->authorize('manageLeases', $unit);
+        $tenant = Tenant::findOrFail($data['tenant_id']);
+        if ($tenant->owner_id !== $unit->property->owner_id) {
+            abort(403, 'Ce locataire n\'appartient pas au propriétaire de ce logement.');
+        }
 
-        $lease = $this->leases->create($data);
+        $lease = $this->leases->create($data, $request->user());
 
         return (new LeaseResource($lease))->response()->setStatusCode(201);
     }

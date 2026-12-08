@@ -26,11 +26,12 @@ class ExpenseController extends Controller
     {
         $expenses = Expense::query()
             ->whereHas('property', fn ($q) => $q->visibleTo($request->user()))
+            ->when($request->query('rebilled'), fn ($q) => $q->where('rebill_mode', '!=', 'none'))
             ->when($request->query('property'), fn ($q, $p) => $q->where('property_id', $p))
             ->when($request->query('category'), fn ($q, $c) => $q->where('category_id', $c))
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             ->when($request->query('month'), fn ($q, $m) => $q->where('spent_at', 'like', $m.'%'))
-            ->with(['property', 'unit', 'category'])
+            ->with(['property', 'unit', 'category', 'recorder', 'approver'])
             ->latest('spent_at')->latest('id')
             ->paginate($request->integer('per_page', 25));
 
@@ -41,13 +42,13 @@ class ExpenseController extends Controller
     {
         $data = $request->validated();
         $property = Property::findOrFail($data['property_id']);
-        $this->authorize('update', $property);
+        $this->authorize('recordExpenses', $property);
 
         // Cohérence : logement, catégorie et signalement doivent appartenir à ce bien / ce propriétaire.
         if (! empty($data['unit_id']) && Unit::find($data['unit_id'])?->property_id !== $property->id) {
             throw ValidationException::withMessages(['unit_id' => 'Ce logement n\'appartient pas au bien choisi.']);
         }
-        if (! ExpenseCategory::availableTo($request->user())->whereKey($data['category_id'])->exists()) {
+        if (! ExpenseCategory::whereKey($data['category_id'])->where(fn ($q) => $q->whereNull('owner_id')->orWhere('owner_id', $property->owner_id))->exists()) {
             throw ValidationException::withMessages(['category_id' => 'Catégorie inconnue.']);
         }
         if (! empty($data['maintenance_request_id']) && MaintenanceRequest::find($data['maintenance_request_id'])?->property_id !== $property->id) {
@@ -73,7 +74,23 @@ class ExpenseController extends Controller
     {
         $this->authorize('view', $expense);
 
-        return new ExpenseResource($expense->load(['property', 'unit', 'category']));
+        return new ExpenseResource($expense->load(['property', 'unit', 'category', 'recorder', 'approver', 'maintenanceRequest', 'rebillShares.lease.tenant', 'rebillShares.lease.unit', 'rebillShares.invoiceItem.invoice']));
+    }
+
+    /** F108 : validation d'une dépense en attente (RG16, RG21). */
+    public function approve(Request $request, Expense $expense): ExpenseResource
+    {
+        $this->authorize('approve', $expense);
+
+        return new ExpenseResource($this->expenses->approve($expense, $request->user()));
+    }
+
+    public function reject(Request $request, Expense $expense): ExpenseResource
+    {
+        $this->authorize('approve', $expense);
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
+
+        return new ExpenseResource($this->expenses->reject($expense, $request->user(), $data['reason'] ?? null));
     }
 
     public function cancel(Request $request, Expense $expense): ExpenseResource
@@ -101,6 +118,7 @@ class ExpenseController extends Controller
     public function storeCategory(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:100']]);
+        abort_unless($request->user()->isOwner(), 403, 'Seul le propriétaire crée des catégories.');
         $category = ExpenseCategory::create(['owner_id' => $request->user()->id, 'name' => $data['name']]);
 
         return response()->json(['data' => $category], 201);

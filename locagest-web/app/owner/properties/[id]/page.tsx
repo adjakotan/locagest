@@ -8,9 +8,13 @@ import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import { errorMessage } from "@/lib/forms";
 import { UnitForm } from "@/components/forms/UnitForm";
-import { Plus } from "lucide-react";
+import { FileUp, Plus } from "lucide-react";
+import { usePerms } from "@/lib/perms";
+import { UnitImport } from "@/components/forms/UnitImport";
 import { Alert, Badge, Button, Card, Empty, LinkButton, Loading, Modal, PageHeader, Stat } from "@/components/ui";
-import type { Property, Unit } from "@/types";
+import { PERMISSION_LABELS, type Permission, type Property, type Unit } from "@/types";
+
+type ManagerRow = { id: number; name: string; email: string } & Record<Permission, boolean>;
 
 export default function PropertyPage() {
   const { id } = useParams<{ id: string }>();
@@ -18,6 +22,9 @@ export default function PropertyPage() {
   const { data, loading, error, reload } = useApi<{ data: Property }>(`/properties/${id}`);
   const [modal, setModal] = useState<{ open: boolean; unit?: Unit }>({ open: false });
   const [actionError, setActionError] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const { isOwner, can } = usePerms();
+  const managers = useApi<{ data: ManagerRow[] }>(isOwner ? `/properties/${id}/managers` : null);
 
   if (loading && !data) return <Loading />;
   if (error || !data) return <Alert>{error}</Alert>;
@@ -52,8 +59,8 @@ export default function PropertyPage() {
         actions={
           <>
             <LinkButton href={`/owner/cash?property=${p.id}`} variant="secondary">Caisse</LinkButton>
-            <LinkButton href={`/owner/properties/${p.id}/edit`} variant="secondary">Modifier</LinkButton>
-            <Button variant="ghostDanger" className="" onClick={deleteProperty}>Supprimer</Button>
+            {isOwner && <LinkButton href={`/owner/properties/${p.id}/edit`} variant="secondary">Modifier</LinkButton>}
+            {isOwner && <Button variant="ghostDanger" className="" onClick={deleteProperty}>Supprimer</Button>}
           </>
         }
       />
@@ -66,7 +73,12 @@ export default function PropertyPage() {
         </div>
         {p.description && <p className="text-sm text-slate-600">{p.description}</p>}
 
-        <Card title="Logements" action={<Button className="py-1.5" onClick={() => setModal({ open: true })}><Plus className="h-4 w-4" />Ajouter</Button>}>
+        <Card title="Logements" action={isOwner && (
+          <div className="flex gap-2">
+            <Button variant="secondary" className="py-1.5" onClick={() => setImportOpen(true)}><FileUp className="h-4 w-4" />Importer</Button>
+            <Button className="py-1.5" onClick={() => setModal({ open: true })}><Plus className="h-4 w-4" />Ajouter</Button>
+          </div>
+        )}>
           {!p.units?.length ? (
             <Empty title="Aucun logement dans ce bien.">Ajoutez les chambres, appartements ou boutiques à louer.</Empty>
           ) : (
@@ -83,19 +95,38 @@ export default function PropertyPage() {
                   </div>
                   <div className="flex gap-1">
                     {u.status === "vacant" ? (
-                      <LinkButton href={`/owner/leases/new?unit=${u.id}`} variant="secondary" className="py-1.5">Louer</LinkButton>
+                      can("can_manage_leases", p.id) && <LinkButton href={`/owner/leases/new?unit=${u.id}`} variant="secondary" className="py-1.5">Louer</LinkButton>
                     ) : (
                       <LinkButton href={`/owner/leases/${u.active_lease?.id}`} variant="secondary" className="py-1.5">Bail</LinkButton>
                     )}
-                    <Button variant="ghost" className="py-1.5" onClick={() => setModal({ open: true, unit: u })}>Modifier</Button>
-                    {u.status === "vacant" && <Button variant="ghostDanger" className="py-1.5" onClick={() => deleteUnit(u)}>Supprimer</Button>}
+                    {isOwner && <Button variant="ghost" className="py-1.5" onClick={() => setModal({ open: true, unit: u })}>Modifier</Button>}
+                    {isOwner && u.status === "vacant" && <Button variant="ghostDanger" className="py-1.5" onClick={() => deleteUnit(u)}>Supprimer</Button>}
                   </div>
                 </li>
               ))}
             </ul>
           )}
         </Card>
+
+        {isOwner && (
+          <Card title="Gestionnaires de ce bien" action={<LinkButton href="/owner/managers" variant="secondary" className="py-1.5">Gérer</LinkButton>}>
+            {!managers.data?.data.length ? <p className="text-sm text-slate-500">Vous gérez ce bien vous-même. Vous pouvez le confier à un gestionnaire.</p> : (
+              <ul className="divide-y divide-slate-100">
+                {managers.data.data.map((m) => (
+                  <li key={m.id} className="py-2 text-sm">
+                    <span className="font-medium text-slate-800">{m.name}</span> <span className="text-slate-500">· {m.email}</span>
+                    <span className="block text-xs text-slate-500">{(Object.keys(PERMISSION_LABELS) as Permission[]).filter((k) => m[k]).map((k) => PERMISSION_LABELS[k]).join(", ") || "Consultation seule"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
       </div>
+
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Importer des logements">
+        <UnitImport propertyId={p.id} onDone={() => { setImportOpen(false); reload(); }} />
+      </Modal>
 
       <Modal open={modal.open} onClose={() => setModal({ open: false })} title={modal.unit ? "Modifier le logement" : "Nouveau logement"}>
         <UnitForm propertyId={p.id} unit={modal.unit} onDone={() => { setModal({ open: false }); reload(); }} />

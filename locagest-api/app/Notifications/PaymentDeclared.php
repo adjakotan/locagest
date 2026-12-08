@@ -3,32 +3,37 @@
 namespace App\Notifications;
 
 use App\Models\Payment;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-/** F95 : le propriétaire est prévenu qu'un locataire a déclaré un paiement. */
-class PaymentDeclared extends Notification
+/** F95 / R18 : le propriétaire et les gestionnaires « paiements » sont prévenus d'un paiement déclaré. */
+class PaymentDeclared extends LocaGestNotification
 {
-    use Queueable;
-
     public function __construct(public Payment $payment) {}
 
-    public function via(object $notifiable): array
+    protected function title(): string
     {
-        return ['mail'];
+        return 'Paiement déclaré à confirmer — '.$this->payment->invoice->invoice_number;
     }
 
-    public function toMail(object $notifiable): MailMessage
+    protected function body(): string
     {
         $invoice = $this->payment->invoice;
-        $amount = number_format($this->payment->amount, 0, ',', ' ');
 
-        return (new MailMessage)
-            ->subject('Paiement déclaré à confirmer — '.$invoice->invoice_number)
-            ->greeting('Bonjour '.$notifiable->name.',')
-            ->line($invoice->lease->tenant->full_name.' déclare avoir payé '.$amount.' FCFA ('.$this->payment->method->label().') pour la facture '.$invoice->invoice_number.'.')
-            ->line('Ce paiement n\'entre dans votre caisse qu\'après votre confirmation.')
-            ->action('Voir les paiements à confirmer', rtrim(config('app.frontend_url'), '/').'/owner/payments');
+        return $invoice->lease->tenant->full_name.' déclare avoir payé '.self::money($this->payment->amount).' ('.$this->payment->method->label()
+            .') pour la facture '.$invoice->invoice_number.'. Ce paiement n\'entre dans la caisse qu\'après confirmation.';
+    }
+
+    protected function path(): string
+    {
+        return '/owner/payments';
+    }
+
+    protected function actionLabel(): string
+    {
+        return 'Voir les paiements à confirmer';
+    }
+
+    protected function level(): string
+    {
+        return 'warning';
     }
 }

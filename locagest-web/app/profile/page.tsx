@@ -17,6 +17,7 @@ const profileSchema = z.object({
   phone: z.string().optional(),
   company_name: z.string().optional(),
   company_ifu: z.string().optional(),
+  approval_threshold: z.string().regex(/^\d*$/, "Montant entier en FCFA, ou vide.").optional(),
 });
 const passwordSchema = z
   .object({ current_password: z.string().min(1, "Obligatoire."), password: z.string().min(8, "Au moins 8 caractères."), password_confirmation: z.string() })
@@ -28,14 +29,16 @@ export default function ProfilePage() {
 
   const profile = useForm<z.infer<typeof profileSchema>>({
     resolver: zodResolver(profileSchema),
-    defaultValues: { name: user?.name, email: user?.email, phone: user?.phone ?? "", company_name: user?.company_name ?? "", company_ifu: user?.company_ifu ?? "" },
+    defaultValues: { name: user?.name, email: user?.email, phone: user?.phone ?? "", company_name: user?.company_name ?? "", company_ifu: user?.company_ifu ?? "", approval_threshold: user?.approval_threshold != null ? String(user.approval_threshold) : "" },
   });
   const password = useForm<z.infer<typeof passwordSchema>>({ resolver: zodResolver(passwordSchema) });
 
   const saveProfile = async (v: z.infer<typeof profileSchema>) => {
     setMsg({ profile: "", password: "", error: "" });
     try {
-      const res = await api.put<{ data: User }>("/user/profile", v);
+      const { approval_threshold, ...rest } = v;
+      const body = user?.role === "owner" ? { ...rest, approval_threshold: approval_threshold ? Number(approval_threshold) : null } : rest;
+      const res = await api.put<{ data: User }>("/user/profile", body);
       setUser(res.data);
       setMsg((m) => ({ ...m, profile: "Profil enregistré." }));
     } catch (e) {
@@ -72,6 +75,12 @@ export default function ProfilePage() {
                 <Field label="Raison sociale"><Input {...profile.register("company_name")} /></Field>
                 <Field label="IFU"><Input {...profile.register("company_ifu")} /></Field>
               </div>
+            )}
+            {user.role === "owner" && (
+              <Field label="Seuil de validation des dépenses (FCFA)" error={profile.formState.errors.approval_threshold?.message}
+                hint="Une dépense saisie par un gestionnaire au-dessus de ce montant attendra votre validation. Vide = aucune validation.">
+                <Input inputMode="numeric" placeholder="Ex. 100000" {...profile.register("approval_threshold")} />
+              </Field>
             )}
             <Button type="submit" loading={profile.formState.isSubmitting}>Enregistrer</Button>
           </form>

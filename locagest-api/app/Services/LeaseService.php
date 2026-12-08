@@ -21,7 +21,7 @@ class LeaseService
         private CashService $cash,
     ) {}
 
-    public function create(array $data): Lease
+    public function create(array $data, ?User $by = null): Lease
     {
         // Champs facultatifs non renseignés → valeurs par défaut (caution 0, pas de pénalité).
         $data = array_filter($data, fn ($v) => $v !== null);
@@ -52,13 +52,18 @@ class LeaseService
             $this->invoices->generateForLease($lease, CarbonImmutable::today());
         }
 
-        return $lease->fresh(['unit.property', 'tenant']);
+        $lease = $lease->fresh(['unit.property', 'tenant']);
+        if ($by) {
+            ActivityLogger::log($by, $lease->unit->property, 'lease.created', 'Bail créé : '.$lease->tenant->full_name.' — '.$lease->unit->label.' ('.ActivityLogger::money($lease->rent_amount).'/mois)', $lease);
+        }
+
+        return $lease;
     }
 
     /** F33 / F35 / RG19 : clôture, restitution de la caution ; la part retenue entre dans la caisse principale. */
     public function end(Lease $lease, array $data, User $by): Lease
     {
-        return DB::transaction(function () use ($lease, $data, $by) {
+        $lease = DB::transaction(function () use ($lease, $data, $by) {
             $lease = Lease::whereKey($lease->id)->lockForUpdate()->firstOrFail();
             if (! $lease->isActive()) {
                 throw ValidationException::withMessages(['lease' => 'Ce bail est déjà clôturé.']);
@@ -92,5 +97,9 @@ class LeaseService
 
             return $lease->fresh(['unit.property', 'tenant']);
         });
+        ActivityLogger::log($by, $lease->unit->property, 'lease.ended', 'Bail clôturé : '.$lease->tenant->full_name.' — '.$lease->unit->label
+            .' (caution restituée : '.ActivityLogger::money((int) $lease->deposit_returned).')', $lease);
+
+        return $lease;
     }
 }

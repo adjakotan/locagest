@@ -10,6 +10,7 @@ use App\Models\FundMovement;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
+use App\Notifications\PaymentProcessed;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,7 +36,10 @@ class PaymentService
                 'recorded_by' => $by->id,
             ]);
 
-            return $this->confirm($payment, $by);
+            $payment = $this->confirm($payment, $by, notify: false);
+            ActivityLogger::log($by, $invoice->lease->unit->property, 'payment.recorded', 'Paiement de '.ActivityLogger::money($payment->amount).' enregistré — facture '.$invoice->invoice_number, $payment);
+
+            return $payment;
         });
     }
 
@@ -62,9 +66,9 @@ class PaymentService
     }
 
     /** §6.1 : confirmation atomique d'un paiement. */
-    public function confirm(Payment $payment, User $by): Payment
+    public function confirm(Payment $payment, User $by, bool $notify = true): Payment
     {
-        return DB::transaction(function () use ($payment, $by) {
+        $payment = DB::transaction(function () use ($payment, $by) {
             $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
             if ($payment->status !== PaymentStatus::Declared) {
                 throw ValidationException::withMessages(['payment' => 'Ce paiement a déjà été traité.']);
@@ -104,6 +108,14 @@ class PaymentService
 
             return $payment->fresh();
         });
+
+        if ($notify && $payment->declared_by_tenant) {
+            $invoice = $payment->invoice;
+            ActivityLogger::log($by, $invoice->lease->unit->property, 'payment.confirmed', 'Paiement déclaré de '.ActivityLogger::money($payment->amount).' confirmé — facture '.$invoice->invoice_number, $payment);
+            $invoice->lease->tenant->user?->notify(new PaymentProcessed($payment, true));
+        }
+
+        return $payment;
     }
 
     /** F49 : refus d'un paiement déclaré. */
@@ -118,6 +130,11 @@ class PaymentService
             'confirmed_at' => now(),
             'cancel_reason' => $reason,
         ]);
+        $invoice = $payment->invoice;
+        ActivityLogger::log($by, $invoice->lease->unit->property, 'payment.rejected', 'Paiement déclaré de '.ActivityLogger::money($payment->amount).' refusé — facture '.$invoice->invoice_number, $payment);
+        if ($payment->declared_by_tenant) {
+            $invoice->lease->tenant->user?->notify(new PaymentProcessed($payment, false));
+        }
 
         return $payment;
     }
@@ -125,7 +142,7 @@ class PaymentService
     /** F44 / RG09 / RG18 : annulation avec motif, mouvements inverses, sans suppression. */
     public function cancel(Payment $payment, User $by, string $reason): Payment
     {
-        return DB::transaction(function () use ($payment, $by, $reason) {
+        $payment = DB::transaction(function () use ($payment, $by, $reason) {
             $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
             if (! in_array($payment->status, [PaymentStatus::Confirmed, PaymentStatus::Declared], true)) {
                 throw ValidationException::withMessages(['payment' => 'Ce paiement est déjà annulé ou refusé.']);
@@ -159,5 +176,8 @@ class PaymentService
 
             return $payment;
         });
+        ActivityLogger::log($by, $payment->invoice->lease->unit->property, 'payment.cancelled', 'Paiement de '.ActivityLogger::money($payment->amount).' annulé — '.$reason, $payment);
+
+        return $payment;
     }
 }

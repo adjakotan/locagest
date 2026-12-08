@@ -7,9 +7,10 @@ import { useApi } from "@/hooks/useApi";
 import { api, qs } from "@/lib/api";
 import { date, money } from "@/lib/format";
 import { applyServerErrors } from "@/lib/forms";
-import { ArrowLeftRight, Landmark, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowLeftRight, CircleAlert, CircleCheck, Landmark, ShieldCheck, Wallet } from "lucide-react";
 import { Alert, Button, Card, Empty, Field, Input, LinkButton, Loading, Modal, PageHeader, Pagination, Select, Stat } from "@/components/ui";
-import type { FundMovement, Paginated, Property } from "@/types";
+import { usePerms } from "@/lib/perms";
+import type { Forecast, FundMovement, Paginated, Property } from "@/types";
 
 interface CashData {
   property: { id: number; name: string; reserve_rate: number };
@@ -29,6 +30,8 @@ function CashView() {
   const [modal, setModal] = useState<"withdraw" | "transfer" | null>(null);
   const [formError, setFormError] = useState("");
   const form = useForm<MoveForm>({ defaultValues: { from: "main" } });
+  const forecast = useApi<Forecast>(propertyId ? `/properties/${propertyId}/cash/forecast` : null);
+  const { isOwner, can } = usePerms();
 
   useEffect(() => {
     if (!propertyId && properties.data?.data.length) router.replace(`/owner/cash?property=${properties.data.data[0].id}`);
@@ -49,6 +52,7 @@ function CashView() {
       else await api.post(`/properties/${propertyId}/cash/transfers`, { amount: Number(v.amount), note: v.note, from: v.from });
       setModal(null);
       cash.reload();
+      forecast.reload();
     } catch (e) {
       setFormError(applyServerErrors(e, form.setError));
     }
@@ -74,10 +78,12 @@ function CashView() {
             <Stat icon={Landmark} label="Total" value={money(c.balances.main + c.balances.reserve)} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => open("withdraw")}>Retirer le bénéfice</Button>
-            <Button variant="secondary" onClick={() => open("transfer")}><ArrowLeftRight className="h-4 w-4" /> Transfert principale / réserve</Button>
-            <LinkButton variant="secondary" href={`/owner/expenses/new?property=${propertyId}`}>Saisir une dépense</LinkButton>
+            {isOwner && <Button onClick={() => open("withdraw")}>Retirer le bénéfice</Button>}
+            {isOwner && <Button variant="secondary" onClick={() => open("transfer")}><ArrowLeftRight className="h-4 w-4" /> Transfert principale / réserve</Button>}
+            {can("can_record_expenses", propertyId) && <LinkButton variant="secondary" href={`/owner/expenses/new?property=${propertyId}`}>Saisir une dépense</LinkButton>}
           </div>
+
+          {forecast.data && <ForecastCard f={forecast.data} />}
 
           <Card title="Mouvements" action={
             <Select value={f.fund} onChange={(e) => setF({ fund: e.target.value, page: 1 })} className="w-48 py-1.5" aria-label="Compartiment">
@@ -122,6 +128,39 @@ function CashView() {
         </form>
       </Modal>
     </>
+  );
+}
+
+// F112 : prévision de trésorerie du mois prochain.
+function ForecastCard({ f }: { f: Forecast }) {
+  return (
+    <Card title={`Prévision de trésorerie — ${f.month_label}`} action={
+      f.sufficient
+        ? <span className="flex items-center gap-1 text-sm font-medium text-emerald-700"><CircleCheck className="h-4 w-4" />La caisse suffira</span>
+        : <span className="flex items-center gap-1 text-sm font-medium text-amber-700"><CircleAlert className="h-4 w-4" />À surveiller</span>
+    }>
+      <div className="grid gap-4 text-sm md:grid-cols-3">
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Encaissements attendus</p>
+          <p className="flex justify-between"><span>Factures non soldées</span><span className="tabular-nums">{money(f.expected_in.unpaid_invoices)}</span></p>
+          <p className="flex justify-between"><span>Loyers à venir</span><span className="tabular-nums">{money(f.expected_in.next_rents)}</span></p>
+          <p className="mt-1 flex justify-between border-t border-slate-100 pt-1 font-semibold text-emerald-700"><span>Total</span><span className="tabular-nums">+ {money(f.expected_in.total)}</span></p>
+        </div>
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Sorties prévues</p>
+          {f.expected_out.recurring.map((r) => <p key={r.id} className="flex justify-between"><span className="truncate">{r.label}</span><span className="tabular-nums">{money(r.amount)}</span></p>)}
+          {f.expected_out.pending_count > 0 && <p className="flex justify-between"><span>{f.expected_out.pending_count} dépense(s) à valider</span><span className="tabular-nums">{money(f.expected_out.pending_total)}</span></p>}
+          {!f.expected_out.recurring.length && !f.expected_out.pending_count && <p className="text-slate-500">Aucune dépense récurrente prévue.</p>}
+          <p className="mt-1 flex justify-between border-t border-slate-100 pt-1 font-semibold text-red-700"><span>Total</span><span className="tabular-nums">− {money(f.expected_out.total)}</span></p>
+        </div>
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Solde projeté</p>
+          <p className="flex justify-between"><span>Caisse principale</span><span className={`font-semibold tabular-nums ${f.projected.main < 0 ? "text-red-700" : ""}`}>{money(f.projected.main)}</span></p>
+          <p className="flex justify-between"><span>Réserve</span><span className={`font-semibold tabular-nums ${f.projected.reserve < 0 ? "text-red-700" : ""}`}>{money(f.projected.reserve)}</span></p>
+          <p className="mt-2 text-xs text-slate-500">Si aucun loyer ne rentre : <strong className={f.worst_case_main < 0 ? "text-red-700" : "text-slate-700"}>{money(f.worst_case_main)}</strong> en caisse principale.</p>
+        </div>
+      </div>
+    </Card>
   );
 }
 

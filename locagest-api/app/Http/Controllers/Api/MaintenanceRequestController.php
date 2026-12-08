@@ -9,8 +9,11 @@ use App\Http\Resources\MaintenanceRequestResource;
 use App\Models\MaintenanceRequest;
 use App\Models\Property;
 use App\Models\Unit;
+use App\Notifications\MaintenanceReported;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -55,7 +58,7 @@ class MaintenanceRequestController extends Controller
         } else {
             // F83 : le propriétaire crée un signalement (visite, parties communes).
             $property = Property::findOrFail($data['property_id']);
-            $this->authorize('update', $property);
+            $this->authorize('handleMaintenance', $property);
             if (! empty($data['unit_id'])) {
                 $unit = Unit::findOrFail($data['unit_id']);
                 if ($unit->property_id !== $property->id) {
@@ -71,6 +74,11 @@ class MaintenanceRequestController extends Controller
         }
 
         $item = MaintenanceRequest::create([...$data, 'reported_by' => $user->id, 'priority' => $data['priority'] ?? 'normal']);
+
+        // F82 : le propriétaire (et les gestionnaires « signalements ») sont prévenus d'un signalement du locataire.
+        if ($user->isTenant()) {
+            Notification::send($item->property->notifiables('can_handle_maintenance'), new MaintenanceReported($item));
+        }
 
         return (new MaintenanceRequestResource($item->load(['property', 'unit', 'tenant', 'reporter'])))->response()->setStatusCode(201);
     }
@@ -94,6 +102,7 @@ class MaintenanceRequestController extends Controller
             ...$data,
             'resolved_at' => $data['status'] === 'resolved' ? now() : null,
         ]);
+        ActivityLogger::log($request->user(), $maintenanceRequest->property, 'maintenance.status', 'Signalement « '.$maintenanceRequest->title.' » : '.mb_strtolower($maintenanceRequest->status->label()), $maintenanceRequest);
 
         return $this->show($maintenanceRequest);
     }

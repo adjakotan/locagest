@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Fund;
+use App\Enums\MovementType;
 use App\Enums\Role;
 use App\Models\Lease;
 use App\Models\Property;
+use App\Models\PropertyManager;
 use App\Models\Tenant;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\CashService;
 use App\Services\LeaseService;
 use Database\Seeders\ExpenseCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -57,5 +61,20 @@ abstract class LocaGestTestCase extends TestCase
             'due_day' => 28,
             ...$attrs,
         ]);
+    }
+
+    /** Gestionnaire attribué à un bien avec les permissions données (F06, F07). */
+    protected function manager(Property $property, array $permissions = [], array $attrs = []): User
+    {
+        $manager = User::factory()->create(['role' => Role::Manager, ...$attrs]);
+        PropertyManager::create(['property_id' => $property->id, 'user_id' => $manager->id, ...$permissions]);
+
+        return $manager;
+    }
+
+    /** Alimente la caisse du bien par un paiement confirmé (réserve 10 %). */
+    protected function fund(Property $property, int $amount, User $by): void
+    {
+        app(CashService::class)->movement($property, Fund::Main, 'in', $amount, MovementType::RentPayment, $by);
     }
 }

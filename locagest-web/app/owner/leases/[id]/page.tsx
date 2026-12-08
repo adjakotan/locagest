@@ -10,10 +10,12 @@ import { date, money, today } from "@/lib/format";
 import { applyServerErrors } from "@/lib/forms";
 import { Alert, Badge, Button, Card, Cell, Empty, Field, Input, Loading, Modal, PageHeader, Row, Table, Textarea } from "@/components/ui";
 import type { Invoice, Lease, Paginated } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 type EndForm = { end_date: string; deposit_returned: number; deposit_deductions_note: string };
 
 export default function LeasePage() {
+  const { can } = usePerms();
   const { id } = useParams<{ id: string }>();
   const { data, loading, error, reload } = useApi<{ data: Lease }>(`/leases/${id}`);
   const lease = data?.data;
@@ -47,7 +49,7 @@ export default function LeasePage() {
         back="/owner/leases"
         title={`Bail — ${lease.tenant?.full_name}`}
         subtitle={<><Link href={`/owner/units/${lease.unit_id}`} className="hover:underline">{lease.unit?.label} — {lease.unit?.property?.name}</Link></>}
-        actions={lease.status === "active" && <Button variant="danger" onClick={() => setClosing(true)}>Clôturer le bail</Button>}
+        actions={lease.status === "active" && can("can_manage_leases", lease.unit?.property?.id) && <Button variant="danger" onClick={() => setClosing(true)}>Clôturer le bail</Button>}
       />
       <div className="space-y-6">
         <Card>

@@ -8,29 +8,35 @@ import { api } from "@/lib/api";
 import { money, PAYMENT_METHODS, today } from "@/lib/format";
 import { applyServerErrors, errorMessage } from "@/lib/forms";
 import { Alert, Button, Card, Field, Input, Loading, PageHeader, Select, Textarea } from "@/components/ui";
-import type { ExpenseCategory, MaintenanceRequest, Paginated, Property } from "@/types";
+import { usePerms } from "@/lib/perms";
+import type { ExpenseCategory, Lease, MaintenanceRequest, Paginated, Property } from "@/types";
 
 type Form = {
   property_id: string; unit_id: string; category_id: string; amount: number; spent_at: string; method: string;
   supplier: string; description: string; funded_from: "main" | "reserve"; maintenance_request_id: string; resolve_request: boolean; receipt: FileList;
+  rebill_mode: "none" | "equal" | "by_rent" | "single"; rebill_lease_id: string;
 };
 
-// F102–F105 : saisie d'une dépense avec photo du reçu ; refus si le solde est insuffisant (RG21).
+// F102–F108 : saisie d'une dépense avec photo du reçu ; refus si le solde est insuffisant (RG21) ;
+// refacturation aux locataires (F106, F107) ; validation au-dessus du seuil pour un gestionnaire (RG15).
 function ExpenseForm() {
   const router = useRouter();
   const params = useSearchParams();
   const properties = useApi<Paginated<Property>>("/properties?per_page=200");
   const categories = useApi<{ data: ExpenseCategory[] }>("/expense-categories");
   const [error, setError] = useState("");
+  const { isOwner, isManager, propertyIdsWith } = usePerms();
   const [newCat, setNewCat] = useState("");
   const { register, handleSubmit, watch, setValue, setError: setFieldError, formState: { errors, isSubmitting } } = useForm<Form>({
-    defaultValues: { property_id: params.get("property") ?? "", maintenance_request_id: params.get("request") ?? "", spent_at: today(), method: "cash", funded_from: "main", resolve_request: true },
+    defaultValues: { property_id: params.get("property") ?? "", maintenance_request_id: params.get("request") ?? "", spent_at: today(), method: "cash", funded_from: "main", resolve_request: true, rebill_mode: "none" },
   });
   const propertyId = watch("property_id");
   const fundedFrom = watch("funded_from");
   const property = useApi<{ data: Property }>(propertyId ? `/properties/${propertyId}` : null);
   const cash = useApi<{ balances: { main: number; reserve: number } }>(propertyId ? `/properties/${propertyId}/cash?per_page=1` : null);
   const requests = useApi<Paginated<MaintenanceRequest>>(propertyId ? `/maintenance-requests?property=${propertyId}&per_page=50` : null);
+  const rebillMode = watch("rebill_mode");
+  const leases = useApi<Paginated<Lease>>(propertyId && rebillMode !== "none" ? `/leases?status=active&property=${propertyId}&per_page=100` : null);
 
   if (properties.loading || categories.loading) return <Loading />;
 
@@ -56,8 +62,8 @@ function ExpenseForm() {
     });
     if (v.receipt?.[0]) fd.append("receipt", v.receipt[0]);
     try {
-      await api.post("/expenses", fd);
-      router.push("/owner/expenses");
+      const res = await api.post<{ data: { status: string } }>("/expenses", fd);
+      router.push(res.data.status === "pending" ? "/owner/expenses?status=pending&created=pending" : "/owner/expenses");
     } catch (e) {
       setError(applyServerErrors(e, setFieldError));
     }
@@ -65,6 +71,13 @@ function ExpenseForm() {
 
   const available = cash.data ? cash.data.balances[fundedFrom] : null;
   const openRequests = requests.data?.data.filter((r) => r.status !== "resolved") ?? [];
+  const allowed = propertyIdsWith("can_record_expenses");
+  const propertyOptions = properties.data?.data.filter((p) => allowed === null || allowed.includes(p.id)) ?? [];
+  const activeLeases = leases.data?.data ?? [];
+  const amount = Number(watch("amount")) || 0;
+  const preview = rebillMode === "equal" && activeLeases.length && amount
+    ? `Environ ${money(Math.floor(amount / activeLeases.length))} par locataire (${activeLeases.length} baux en cours), l'arrondi sur la dernière part.`
+    : rebillMode === "by_rent" && activeLeases.length ? `Réparti entre ${activeLeases.length} baux selon leur loyer.` : "";
 
   return (
     <Card>
@@ -74,7 +87,7 @@ function ExpenseForm() {
           <Field label="Bien" error={errors.property_id?.message} required>
             <Select {...register("property_id", { required: "Choisissez le bien." })}>
               <option value="">— Choisir —</option>
-              {properties.data?.data.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {propertyOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </Field>
           <Field label="Logement" error={errors.unit_id?.message} hint="Vide = parties communes ou bien entier">
@@ -90,10 +103,12 @@ function ExpenseForm() {
             {categories.data?.data.map((c) => <option key={c.id} value={c.id}>{c.name}{c.owner_id ? " (perso)" : ""}</option>)}
           </Select>
         </Field>
-        <div className="flex gap-2">
-          <Input placeholder="Nouvelle catégorie personnalisée…" value={newCat} onChange={(e) => setNewCat(e.target.value)} />
-          <Button type="button" variant="secondary" onClick={addCategory}>Ajouter</Button>
-        </div>
+        {isOwner && (
+          <div className="flex gap-2">
+            <Input placeholder="Nouvelle catégorie personnalisée…" value={newCat} onChange={(e) => setNewCat(e.target.value)} />
+            <Button type="button" variant="secondary" onClick={addCategory}>Ajouter</Button>
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Montant (FCFA)" error={errors.amount?.message} required><Input type="number" min={1} {...register("amount", { required: "Indiquez le montant." })} /></Field>
           <Field label="Date" error={errors.spent_at?.message} required><Input type="date" max={today()} {...register("spent_at")} /></Field>
@@ -110,6 +125,29 @@ function ExpenseForm() {
           <Field label="Photo du reçu" error={errors.receipt?.message as string | undefined}><Input type="file" accept="image/*,application/pdf" capture="environment" {...register("receipt")} /></Field>
         </div>
         <Field label="Description"><Textarea placeholder="Ex. réparation de la fuite de la chambre 3" {...register("description")} /></Field>
+        <div className="rounded-lg border border-slate-200 p-3">
+          <Field label="Refacturer aux locataires ?" error={errors.rebill_mode?.message} hint="La dépense sort de la caisse ; les parts s'ajoutent aux prochaines factures des locataires.">
+            <Select {...register("rebill_mode")}>
+              <option value="none">Non, la dépense est à la charge du propriétaire</option>
+              <option value="equal">Oui, à parts égales entre les locataires du bien</option>
+              <option value="by_rent">Oui, au prorata du loyer</option>
+              <option value="single">Oui, à un seul locataire (dégâts)</option>
+            </Select>
+          </Field>
+          {rebillMode === "single" && (
+            <div className="mt-3">
+              <Field label="Locataire concerné" error={errors.rebill_lease_id?.message} required>
+                <Select {...register("rebill_lease_id")}>
+                  <option value="">— Choisir —</option>
+                  {activeLeases.map((l) => <option key={l.id} value={l.id}>{l.tenant?.full_name} — {l.unit?.label}</option>)}
+                </Select>
+              </Field>
+            </div>
+          )}
+          {rebillMode !== "none" && propertyId && leases.data && !activeLeases.length && <p className="mt-2 text-xs font-medium text-red-600">Aucun bail en cours sur ce bien : impossible de refacturer.</p>}
+          {preview && <p className="mt-2 text-xs text-slate-500">{preview}</p>}
+        </div>
+        {isManager && <Alert kind="info">Au-delà du seuil fixé par le propriétaire, votre dépense restera « en attente » jusqu&apos;à sa validation : l&apos;argent ne sort de la caisse qu&apos;à ce moment-là.</Alert>}
         {openRequests.length > 0 && (
           <div className="rounded-lg bg-slate-50 p-3">
             <Field label="Lier à un signalement (facultatif)">

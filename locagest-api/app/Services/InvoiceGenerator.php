@@ -7,6 +7,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\LeaseStatus;
 use App\Models\Invoice;
 use App\Models\Lease;
+use App\Notifications\InvoiceIssued;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,10 @@ use Illuminate\Support\Facades\DB;
  */
 class InvoiceGenerator
 {
-    public function __construct(private SequenceService $sequences) {}
+    public function __construct(
+        private SequenceService $sequences,
+        private RebillingService $rebilling,
+    ) {}
 
     /** Génère les factures du mois pour tous les baux actifs. Retourne le nombre de factures créées. */
     public function generateForMonth(CarbonImmutable $month): int
@@ -76,6 +80,8 @@ class InvoiceGenerator
                     'label' => 'Loyer — '.$period->locale('fr')->translatedFormat('F Y'),
                     'amount' => $lease->rent_amount,
                 ]);
+                // §6 / F106 : parts de dépenses refacturées en attente.
+                $this->rebilling->attachPendingShares($invoice);
                 $invoice->recalculate();
 
                 return $invoice;
@@ -84,6 +90,10 @@ class InvoiceGenerator
             // Exécution concurrente : la facture existe déjà (RG05).
             return [Invoice::where('lease_id', $lease->id)->whereDate('period', $period)->first(), false];
         }
+
+        // F94 : le locataire (s'il a un compte) est prévenu de l'émission de sa facture.
+        $lease->loadMissing('tenant.user');
+        $lease->tenant->user?->notify(new InvoiceIssued($invoice));
 
         return [$invoice, true];
     }

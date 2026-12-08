@@ -12,7 +12,20 @@ export interface User {
   account_type: "individual" | "company" | null;
   company_name: string | null;
   company_ifu: string | null;
+  approval_threshold?: number | null;
+  managed_properties?: ManagedProperty[];
 }
+
+export type Permission = "can_record_payments" | "can_record_expenses" | "can_manage_leases" | "can_handle_maintenance";
+
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  can_record_payments: "Paiements",
+  can_record_expenses: "Dépenses",
+  can_manage_leases: "Baux et locataires",
+  can_handle_maintenance: "Signalements",
+};
+
+export type ManagedProperty = { property_id: number; name: string; owner: string } & Record<Permission, boolean>;
 
 export interface Paginated<T> {
   data: T[];
@@ -87,6 +100,10 @@ export interface InvoiceItem {
   type_label: string;
   label: string;
   amount: number;
+  rebill?: {
+    expense_total: number; category: string; description: string | null; supplier: string | null;
+    spent_at: string; mode: string; mode_label: string; shares_count: number;
+  } | null;
 }
 
 export interface Payment {
@@ -164,6 +181,80 @@ export interface Expense {
   status: "pending" | "approved" | "rejected" | "cancelled";
   status_label: string;
   cancel_reason: string | null;
+  reject_reason?: string | null;
+  rebill_mode: "none" | "equal" | "by_rent" | "single";
+  rebill_mode_label: string;
+  rebill_shares?: { id: number; amount: number; status: string; tenant: string; unit: string; invoice: { id: number; number: string } | null }[];
+  recorded_by?: { id: number; name: string };
+  approved_by?: { id: number; name: string } | null;
+  maintenance_request?: { id: number; title: string } | null;
+  recurring_expense_id?: number | null;
+  can_approve: boolean;
+}
+
+export interface Budget {
+  id: number;
+  property: { id: number; name: string };
+  category: { id: number; name: string };
+  year: number;
+  month: number | null;
+  period_label: string;
+  amount: number;
+  spent: number;
+  remaining: number;
+  percent: number;
+}
+
+export interface RecurringExpense {
+  id: number;
+  property: { id: number; name: string };
+  unit: { id: number; label: string } | null;
+  category: { id: number; name: string };
+  amount: number;
+  day_of_month: number;
+  method: string;
+  funded_from: "main" | "reserve";
+  funded_from_label: string;
+  supplier: string | null;
+  description: string | null;
+  active: boolean;
+  last_generated_period: string | null;
+}
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  url: string;
+  level: "info" | "warning" | "danger" | "success";
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface Forecast {
+  property: { id: number; name: string; reserve_rate: number };
+  month: string;
+  month_label: string;
+  balances: { main: number; reserve: number };
+  expected_in: { unpaid_invoices: number; next_rents: number; total: number; main: number; reserve: number };
+  expected_out: { recurring: { id: number; label: string; amount: number; fund: string }[]; pending_count: number; pending_total: number; main: number; reserve: number; total: number };
+  projected: { main: number; reserve: number };
+  worst_case_main: number;
+  sufficient: boolean;
+}
+
+export interface FinancialReport {
+  from: string;
+  to: string;
+  totals: { collected: number; expenses: number; rebilled_expenses: number; net: number; billed: number };
+  months: { month: string; label: string; collected: number; expenses: number; rebilled_expenses: number; net: number }[];
+  properties: {
+    id: number; name: string; collected: number; expenses: number; common_expenses: number; net: number;
+    units: { id: number; label: string; rent: number; collected: number; direct_expenses: number; common_share: number; net: number; margin: number | null }[];
+  }[];
+  categories: { category: string; amount: number; rebilled: number }[];
+  budgets: Budget[];
+  deposits: { total: number; items: { lease_id: number; tenant: string; unit: string; property: string; amount: number; since: string }[] };
 }
 
 export interface MaintenanceRequest {
@@ -202,6 +293,9 @@ export interface Dashboard {
   expenses_month: number;
   net_result_month: number;
   pending_payments_count: number;
+  pending_expenses_count: number;
+  deposits_held: number;
+  open_maintenance_count: number;
   chart: { month: string; label: string; collected: number; expenses: number }[];
   properties: { id: number; name: string; city: string; units_count: number; occupancy_rate: number; main: number; reserve: number }[];
 }

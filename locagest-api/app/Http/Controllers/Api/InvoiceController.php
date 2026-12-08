@@ -8,6 +8,7 @@ use App\Http\Requests\StoreInvoiceItemRequest;
 use App\Http\Resources\InvoiceResource;
 use App\Models\Invoice;
 use App\Models\Lease;
+use App\Services\ActivityLogger;
 use App\Services\InvoiceGenerator;
 use App\Services\PdfService;
 use Carbon\CarbonImmutable;
@@ -46,7 +47,7 @@ class InvoiceController extends Controller
             'month' => ['required', 'date_format:Y-m'],
         ]);
         $lease = Lease::findOrFail($data['lease_id']);
-        $this->authorize('update', $lease);
+        $this->authorize('bill', $lease);
         if (! $lease->isActive()) {
             throw ValidationException::withMessages(['lease_id' => 'Une facture ne peut être créée que pour un bail en cours.']);
         }
@@ -68,7 +69,7 @@ class InvoiceController extends Controller
         $month = CarbonImmutable::parse(($request->input('month') ?? now()->format('Y-m')).'-01');
         $count = 0;
         Lease::query()->where('status', 'active')
-            ->whereHas('unit.property', fn ($q) => $q->visibleTo($request->user()))
+            ->whereHas('unit.property', fn ($q) => $q->visibleTo($request->user(), 'can_record_payments'))
             ->each(function (Lease $lease) use ($month, &$count) {
                 [, $created] = $this->generator->generateForLease($lease, $month);
                 $count += $created ? 1 : 0;
@@ -90,7 +91,8 @@ class InvoiceController extends Controller
         $this->authorize('manage', $invoice);
         $data = $request->validated();
 
-        DB::transaction(function () use ($invoice, $data) {
+        $by = $request->user();
+        DB::transaction(function () use ($invoice, $data, $by) {
             $invoice = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             if ($invoice->status === InvoiceStatus::Paid) {
                 throw ValidationException::withMessages(['invoice' => 'Cette facture est entièrement payée : elle ne peut plus être modifiée.']);
@@ -102,8 +104,9 @@ class InvoiceController extends Controller
             if ($newTotal < $invoice->amount_paid || $newTotal < 0) {
                 throw ValidationException::withMessages(['amount' => 'Le total de la facture ne peut pas devenir inférieur à ce qui a déjà été payé.']);
             }
-            $invoice->items()->create($data);
+            $item = $invoice->items()->create($data);
             $invoice->recalculate();
+            ActivityLogger::log($by, $invoice->lease->unit->property, 'invoice.item', 'Ligne ajoutée à la facture '.$invoice->invoice_number.' : '.$item->label.' ('.ActivityLogger::money($item->amount).')', $invoice);
         });
 
         return $this->show($invoice->fresh());

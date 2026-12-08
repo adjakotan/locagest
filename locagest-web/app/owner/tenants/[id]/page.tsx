@@ -10,9 +10,11 @@ import { errorMessage } from "@/lib/forms";
 import { TenantForm } from "@/components/forms/TenantForm";
 import { Alert, Badge, Button, Card, Cell, Empty, LinkButton, Loading, Modal, PageHeader, Row, Stat, Table } from "@/components/ui";
 import type { Invoice, Payment, Tenant } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 // F22 : fiche locataire — baux, factures, paiements, solde dû. F04 : invitation.
 export default function TenantPage() {
+  const { can } = usePerms();
   const { id } = useParams<{ id: string }>();
   const { data, loading, error, reload } = useApi<{ data: Tenant; invoices: Invoice[]; payments: Payment[] }>(`/tenants/${id}`);
   const [editing, setEditing] = useState(false);
@@ -45,7 +47,7 @@ export default function TenantPage() {
         subtitle={`${t.phone}${t.email ? " · " + t.email : ""}`}
         actions={
           <>
-            {!t.active_lease && <LinkButton href={`/owner/leases/new?tenant=${t.id}`}>Créer un bail</LinkButton>}
+            {!t.active_lease && can("can_manage_leases") && <LinkButton href={`/owner/leases/new?tenant=${t.id}`}>Créer un bail</LinkButton>}
             {!t.has_account && <Button variant="secondary" loading={inviting} onClick={invite}>{t.invitation_pending ? "Renvoyer l'invitation" : "Inviter dans son espace"}</Button>}
             <Button variant="secondary" onClick={() => setEditing(true)}>Modifier</Button>
           </>

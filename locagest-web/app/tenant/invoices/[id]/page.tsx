@@ -76,7 +76,19 @@ export default function TenantInvoicePage() {
           <table className="w-full text-sm">
             <tbody className="divide-y divide-slate-100">
               {inv.items?.map((it) => (
-                <tr key={it.id}><td className="py-2.5">{it.label}</td><td className="py-2.5 text-right tabular-nums">{money(it.amount)}</td></tr>
+                <tr key={it.id}>
+                  <td className="py-2.5">
+                    {it.label}
+                    {/* F74 : justificatif de la charge refacturée */}
+                    {it.rebill && (
+                      <span className="mt-0.5 block text-xs text-slate-500">
+                        {it.rebill.category}{it.rebill.supplier && ` (${it.rebill.supplier})`} du {date(it.rebill.spent_at)} : {money(it.rebill.expense_total)} au total,{" "}
+                        {it.rebill.mode === "single" ? "à votre seule charge" : `${it.rebill.mode_label.toLowerCase()} entre ${it.rebill.shares_count} locataires`}.
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2.5 text-right align-top tabular-nums">{money(it.amount)}</td>
+                </tr>
               ))}
               <tr className="font-semibold"><td className="pt-3">Total</td><td className="pt-3 text-right tabular-nums">{money(inv.amount_due)}</td></tr>
             </tbody>

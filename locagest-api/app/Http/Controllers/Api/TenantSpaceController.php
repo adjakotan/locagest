@@ -10,11 +10,11 @@ use App\Http\Resources\PaymentResource;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Tenant;
-use App\Models\User;
 use App\Notifications\PaymentDeclared;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 
 /** F70–F73 : espace du locataire connecté (/api/me/...). */
 class TenantSpaceController extends Controller
@@ -74,9 +74,8 @@ class TenantSpaceController extends Controller
 
         $payment = $payments->declare($invoice, $data, $request->user());
 
-        // F95 : notification du propriétaire.
-        $owner = User::find($invoice->lease->unit->property->owner_id);
-        $owner?->notify(new PaymentDeclared($payment));
+        // F95 / R18 : notification du propriétaire et des gestionnaires « paiements » du bien.
+        Notification::send($invoice->lease->unit->property->notifiables('can_record_payments'), new PaymentDeclared($payment));
 
         return (new PaymentResource($payment))->response()->setStatusCode(201);
     }

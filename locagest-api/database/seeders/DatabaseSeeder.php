@@ -4,8 +4,14 @@ namespace Database\Seeders;
 
 use App\Enums\PaymentMethod;
 use App\Enums\Role;
+use App\Models\Budget;
+use App\Models\ExpenseCategory;
 use App\Models\Property;
+use App\Models\PropertyManager;
+use App\Models\RecurringExpense;
 use App\Models\User;
+use App\Services\BudgetService;
+use App\Services\ExpenseService;
 use App\Services\InvoiceGenerator;
 use App\Services\LeaseService;
 use App\Services\PaymentService;
@@ -66,5 +72,39 @@ class DatabaseSeeder extends Seeder
         }
         $gen->generateForMonth(CarbonImmutable::today());
         $gen->markLate();
+
+        // --- Sprint 3 : gestionnaire, dépenses, refacturation, budgets, dépenses récurrentes ---
+        $owner->update(['approval_threshold' => 50000]); // RG15
+        $manager = User::create([
+            'name' => 'Rachidi Bello', 'email' => 'gestionnaire@locagest.test', 'phone' => '+229 97 00 00 02',
+            'password' => 'password', 'role' => Role::Manager,
+        ]);
+        PropertyManager::create([
+            'property_id' => $cour->id, 'user_id' => $manager->id,
+            'can_record_payments' => true, 'can_record_expenses' => true, 'can_manage_leases' => false, 'can_handle_maintenance' => true,
+        ]);
+
+        $cat = fn (string $name) => ExpenseCategory::whereNull('owner_id')->where('name', 'like', $name.'%')->value('id') ?? ExpenseCategory::value('id');
+        $expenses = app(ExpenseService::class);
+        $lastMonth = CarbonImmutable::today()->subMonthNoOverflow();
+        // Facture d'eau commune refacturée à parts égales (R19) → sur les factures du mois prochain
+        $expenses->record($cour, ['category_id' => $cat('Eau'), 'amount' => 9000, 'spent_at' => CarbonImmutable::today()->toDateString(),
+            'method' => 'cash', 'funded_from' => 'main', 'supplier' => 'SONEB', 'description' => 'Facture d\'eau commune', 'rebill_mode' => 'equal'], $owner);
+        $expenses->record($cour, ['category_id' => $cat('Entretien'), 'amount' => 15000, 'spent_at' => $lastMonth->setDay(15)->toDateString(),
+            'method' => 'cash', 'funded_from' => 'main', 'description' => 'Nettoyage de la cour'], $owner);
+        $expenses->record($immeuble, ['category_id' => $cat('Répar'), 'amount' => 35000, 'spent_at' => $lastMonth->setDay(20)->toDateString(),
+            'method' => 'mobile_money', 'funded_from' => 'reserve', 'unit_id' => $units[4]->id, 'supplier' => 'Plomberie Agossou', 'description' => 'Fuite salle de bain A1'], $owner);
+        // Saisie du gestionnaire au-dessus du seuil → en attente de validation (F108)
+        $expenses->record($cour, ['category_id' => $cat('Répar'), 'amount' => 60000, 'spent_at' => CarbonImmutable::today()->toDateString(),
+            'method' => 'cash', 'funded_from' => 'main', 'supplier' => 'Toiture Express', 'description' => 'Réfection de la toiture (saison des pluies)'], $manager);
+
+        Budget::create(['property_id' => $cour->id, 'category_id' => $cat('Entretien'), 'year' => CarbonImmutable::today()->year, 'amount' => 120000]);
+        Budget::create(['property_id' => $cour->id, 'category_id' => $cat('Répar'), 'year' => CarbonImmutable::today()->year, 'amount' => 200000]);
+        Budget::create(['property_id' => $immeuble->id, 'category_id' => $cat('Répar'), 'year' => CarbonImmutable::today()->year, 'amount' => 40000]);
+
+        RecurringExpense::create(['property_id' => $cour->id, 'category_id' => $cat('Salaire'), 'amount' => 30000, 'day_of_month' => 28,
+            'method' => 'cash', 'funded_from' => 'main', 'description' => 'Salaire du gardien', 'created_by' => $owner->id]);
+
+        app(BudgetService::class)->check();
     }
 }

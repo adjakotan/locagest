@@ -8,6 +8,7 @@ use App\Http\Requests\StorePropertyRequest;
 use App\Http\Resources\PropertyResource;
 use App\Models\Lease;
 use App\Models\Property;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +31,7 @@ class PropertyController extends Controller
     public function store(StorePropertyRequest $request): JsonResponse
     {
         $property = $request->user()->properties()->create(array_filter($request->validated(), fn ($v) => $v !== null));
+        ActivityLogger::log($request->user(), $property, 'property.created', 'Bien créé : '.$property->name, $property);
 
         return (new PropertyResource($property->loadCount('units')))->response()->setStatusCode(201);
     }
@@ -47,6 +49,7 @@ class PropertyController extends Controller
     {
         $this->authorize('update', $property);
         $property->update([...$request->validated(), 'reserve_rate' => $request->validated('reserve_rate') ?? $property->reserve_rate]);
+        ActivityLogger::log($request->user(), $property, 'property.updated', 'Bien modifié : '.$property->name, $property);
 
         return new PropertyResource($property->loadCount('units'));
     }

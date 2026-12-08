@@ -7,14 +7,16 @@ import { date, money } from "@/lib/format";
 import { Plus } from "lucide-react";
 import { Alert, Badge, Cell, Empty, Input, LinkButton, Loading, PageHeader, Pagination, Row, Select, Table } from "@/components/ui";
 import type { Lease, Paginated } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 export default function LeasesPage() {
+  const { can } = usePerms();
   const [f, setF] = useState({ status: "active", search: "", page: 1 });
   const { data, loading, error } = useApi<Paginated<Lease>>(`/leases${qs(f)}`);
 
   return (
     <>
-      <PageHeader title="Baux" actions={<LinkButton href="/owner/leases/new"><Plus className="h-4 w-4" />Nouveau bail</LinkButton>} />
+      <PageHeader title="Baux" actions={can("can_manage_leases") && <LinkButton href="/owner/leases/new"><Plus className="h-4 w-4" />Nouveau bail</LinkButton>} />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <Input placeholder="Nom du locataire…" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value, page: 1 })} className="sm:max-w-xs" />
         <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value, page: 1 })} className="sm:w-48" aria-label="Statut">

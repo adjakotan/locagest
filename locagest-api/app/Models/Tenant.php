@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\LeaseStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,24 @@ class Tenant extends Model
     protected function casts(): array
     {
         return ['invitation_expires_at' => 'datetime'];
+    }
+
+    /**
+     * RG01 : locataires visibles. Propriétaire : les siens. Gestionnaire : ceux qui ont un bail
+     * dans un bien attribué, plus ceux des propriétaires qui lui confient les baux (pour en créer).
+     */
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        if ($user->isOwner()) {
+            return $query->where('tenants.owner_id', $user->id);
+        }
+        if ($user->isManager()) {
+            return $query->where(fn ($q) => $q
+                ->whereIn('tenants.owner_id', $user->ownerIds('can_manage_leases'))
+                ->orWhereHas('leases.unit.property', fn ($p) => $p->visibleTo($user)));
+        }
+
+        return $query->whereRaw('1 = 0');
     }
 
     public function owner(): BelongsTo

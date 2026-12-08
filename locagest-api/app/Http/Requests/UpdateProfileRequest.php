@@ -20,6 +20,8 @@ class UpdateProfileRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'company_name' => ['nullable', 'string', 'max:255'],
             'company_ifu' => ['nullable', 'string', 'max:50'],
+            // RG15 : seuil au-delà duquel une dépense saisie par un gestionnaire doit être validée (vide = aucune validation).
+            'approval_threshold' => ['nullable', 'integer', 'min:0'],
         ];
     }
 }

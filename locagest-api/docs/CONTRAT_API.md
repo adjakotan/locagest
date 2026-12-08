@@ -45,7 +45,12 @@ Les énumérations sont renvoyées avec leur libellé français : `status` + `st
 | GET / POST | `/maintenance-requests` | Signalements (F80, F83) — multipart si photo |
 | GET | `/maintenance-requests/{id}`, `/maintenance-requests/{id}/photo` | Détail, photo |
 
-### Propriétaire (`role:owner`)
+### Propriétaire et gestionnaires (`role:owner,manager`)
+
+Un gestionnaire n'accède qu'aux biens qui lui sont attribués (RG01, R10) et n'y fait que ce que ses permissions autorisent (F07) :
+`can_record_payments` (factures, paiements), `can_record_expenses` (dépenses, validation), `can_manage_leases` (locataires, baux),
+`can_handle_maintenance` (signalements). Sinon : **403**. `GET /user` renvoie `managed_properties` (biens + permissions) pour adapter l'interface.
+
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/dashboard?month=AAAA-MM&property=` | Indicateurs (F60–F65) |
@@ -77,6 +82,39 @@ Les énumérations sont renvoyées avec leur libellé français : `status` + `st
 | GET | `/expenses/{id}`, `/expenses/{id}/receipt` | Détail, reçu |
 | POST | `/expenses/{id}/cancel` | Annulation avec motif (RG20) |
 | PATCH | `/maintenance-requests/{id}` | Changer le statut (F81) |
+| POST | `/expenses` | Champs du sprint 3 : `rebill_mode (none\|equal\|by_rent\|single)`, `rebill_lease_id` si `single` (F106, F107) ; un gestionnaire au-dessus du seuil crée une dépense `pending` (RG15) |
+| POST | `/expenses/{id}/approve`, `/reject` | Valider / refuser une dépense en attente (F108) — refus si le gestionnaire l'a saisie lui-même (RG16), ou si la caisse est insuffisante (RG21) |
+| GET | `/rebill-shares?status=&property=` | Parts refacturées (en attente, facturées, annulées) |
+| GET | `/properties/{id}/cash/forecast` | Prévision de trésorerie du mois prochain (F112) |
+| GET | `/properties/{id}/managers` | Gestionnaires du bien |
+| GET | `/activity?property=&action=` | Journal d'activité (F09) |
+
+### Réservé au propriétaire (`role:owner`)
+| Méthode | Route | Rôle |
+|---|---|---|
+| POST / PUT / DELETE | `/properties`, `/properties/{id}`, `/units/{id}` | Créer / modifier / supprimer biens et logements |
+| POST | `/properties/{id}/units/import` | Import CSV / Excel (F15) — multipart `file`, en-tête `libelle;type;loyer` ; tout ou rien, erreurs ligne par ligne |
+| POST | `/properties/{id}/cash/withdrawals`, `/cash/transfers` | Retraits et transferts |
+| GET | `/managers` | Tous les gestionnaires, leurs biens, les invitations en cours |
+| POST | `/properties/{id}/managers` | Inviter (ou attribuer directement) — `email, name, can_*` (F06) |
+| PUT / DELETE | `/properties/{id}/managers/{user}` | Modifier les permissions (F07) / retirer (F08) |
+| DELETE | `/manager-invitations/{id}` | Annuler une invitation |
+| GET / POST / DELETE | `/budgets?year=&property=` | Budgets ; POST met à jour si (bien, catégorie, année, mois) existe (F111) |
+| GET / POST / PUT / DELETE | `/recurring-expenses` | Dépenses récurrentes (F116) |
+| GET | `/reports/financial?from=&to=&property=` | Résultat net, rentabilité par logement (RG14), budgets, cautions (F113, F114) |
+| GET | `/reports/financial/export?format=pdf\|xlsx` | Export du rapport (F115) |
+
+### Notifications (tous les rôles connectés)
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/notifications?limit=` | Dernières notifications + `unread` |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | Marquer comme lu |
+
+### Public (invitations gestionnaire)
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/manager-invitations/{token}` | Infos de l'invitation (410 si expirée ou utilisée) |
+| POST | `/manager-invitations/{token}/accept` | Créer le compte gestionnaire — `name, phone, password, password_confirmation` |
 
 ### Locataire (`role:tenant`)
 | Méthode | Route | Rôle |

@@ -16,12 +16,12 @@ Durée retenue : **Te = (To + 4 Tm + Tp) / 6** (To = optimiste, Tm = la plus pro
 | F | Lot 5 — Paiements, caisse (argent qui entre), tableau de bord | E | 7 | 10 | 13 | 10 | 06/01/2027 | 19/01/2027 | 0 | 0 | 2 | ✅ Fait |
 | G | Lot 6 — Quittances en PDF | F | 2 | 3 | 4 | 3 | 20/01/2027 | 22/01/2027 | 0 | 8 | 2 | ✅ Fait |
 | H | Lot 7 — Dépenses, vérification de l'argent disponible, retraits | F | 6 | 8 | 10 | 8 | 20/01/2027 | 29/01/2027 | 0 | 0 | 2 | ✅ Fait |
-| I | Lot 8 — Dépenses payées par les locataires, budgets, prévisions, rapports | H | 7 | 9 | 17 | 10 | 01/02/2027 | 12/02/2027 | 0 | 0 | 3 | À faire |
-| J | Lot 9 — Gestionnaires, droits d'accès, accord sur les dépenses | H | 5 | 7 | 9 | 7 | 01/02/2027 | 09/02/2027 | 0 | 3 | 3 | À faire |
+| I | Lot 8 — Dépenses payées par les locataires, budgets, prévisions, rapports | H | 7 | 9 | 17 | 10 | 01/02/2027 | 12/02/2027 | 0 | 0 | 3 | ✅ Fait |
+| J | Lot 9 — Gestionnaires, droits d'accès, accord sur les dépenses | H | 5 | 7 | 9 | 7 | 01/02/2027 | 09/02/2027 | 0 | 3 | 3 | ✅ Fait |
 | K | Lot 10 — Espace locataire, invitations, signalement de problèmes | G | 5 | 7 | 9 | 7 | 25/01/2027 | 02/02/2027 | 8 | 8 | 2 | ✅ Fait |
-| L | Lot 11 — Alertes (notifications), import de fichiers Excel/CSV, dernières finitions | I, J, K | 3 | 5 | 7 | 5 | 15/02/2027 | 19/02/2027 | 0 | 0 | 3 | À faire |
-| M | Tests de l'application (scénarios R1 à R21) | L | 4 | 6 | 8 | 6 | 22/02/2027 | 01/03/2027 | 0 | 0 | 3 | À faire |
-| N | Mise en ligne de l'application | M | 1 | 2 | 3 | 2 | 02/03/2027 | 03/03/2027 | 0 | 0 | 3 | À faire |
+| L | Lot 11 — Alertes (notifications), import de fichiers Excel/CSV, dernières finitions | I, J, K | 3 | 5 | 7 | 5 | 15/02/2027 | 19/02/2027 | 0 | 0 | 3 | ✅ Fait |
+| M | Tests de l'application (scénarios R1 à R21) | L | 4 | 6 | 8 | 6 | 22/02/2027 | 01/03/2027 | 0 | 0 | 3 | ✅ Fait |
+| N | Mise en ligne de l'application | M | 1 | 2 | 3 | 2 | 02/03/2027 | 03/03/2027 | 0 | 0 | 3 | 🟡 Prêt (voir [DEPLOIEMENT.md](DEPLOIEMENT.md)) |
 
 ## Chemin critique
 
@@ -43,6 +43,6 @@ Pourquoi cet ordre (cahier des charges) :
 |---|---|---|---|
 | 1 | 23/11/2026 → 23/12/2026 | A, B, C, D | Issues [#1](https://github.com/adjakotan/locagest/issues/1) à [#4](https://github.com/adjakotan/locagest/issues/4) |
 | 2 | 24/12/2026 → 02/02/2027 | E, F, G, H, K | Issues [#5](https://github.com/adjakotan/locagest/issues/5) à [#9](https://github.com/adjakotan/locagest/issues/9) |
-| 3 | 01/02/2027 → 03/03/2027 | I, J, L, M, N | À créer |
+| 3 | 01/02/2027 → 03/03/2027 | I, J, L, M, N | Lot 8 : `RebillingService`, `BudgetService`, `ReportService` ; lot 9 : `ManagerService`, policies ; lot 11 : `app/Notifications`, `UnitImportService` ; tests : `tests/Feature/ManagerTest.php`, `FinanceReportTest.php` |
 
 Le planning sera mis à jour à la fin de chaque lot (retards, vacances de fin d'année pendant les lots 3 et 4, fonctions repoussées à la V2).

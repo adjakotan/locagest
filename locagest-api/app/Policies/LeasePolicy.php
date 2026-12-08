@@ -15,6 +15,12 @@ class LeasePolicy
 
     public function update(User $user, Lease $lease): bool
     {
-        return $user->canAccessProperty($lease->unit->property);
+        return $user->canAccessProperty($lease->unit->property, 'can_manage_leases');
+    }
+
+    /** Ajouter une facture ou une ligne sur ce bail (permission « paiements »). */
+    public function bill(User $user, Lease $lease): bool
+    {
+        return $user->canAccessProperty($lease->unit->property, 'can_record_payments');
     }
 }

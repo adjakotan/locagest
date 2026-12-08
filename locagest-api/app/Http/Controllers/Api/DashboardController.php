@@ -11,6 +11,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Expense;
 use App\Models\FundMovement;
 use App\Models\Invoice;
+use App\Models\Lease;
+use App\Models\MaintenanceRequest;
 use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Unit;
@@ -34,9 +36,9 @@ class DashboardController extends Controller
         $expenses = fn () => Expense::whereIn('property_id', $propertyIds)->where('status', ExpenseStatus::Approved);
 
         $collectedIn = fn (CarbonImmutable $m) => (int) $payments()->where('status', PaymentStatus::Confirmed)
-            ->whereBetween('paid_at', [$m->startOfMonth()->toDateString(), $m->endOfMonth()->toDateString()])->sum('amount');
+            ->whereBetween('paid_at', [$m->startOfMonth()->toDateString(), $m->endOfMonth()->toDateString().' 23:59:59'])->sum('amount');
         $spentIn = fn (CarbonImmutable $m) => (int) $expenses()
-            ->whereBetween('spent_at', [$m->startOfMonth()->toDateString(), $m->endOfMonth()->toDateString()])->sum('amount');
+            ->whereBetween('spent_at', [$m->startOfMonth()->toDateString(), $m->endOfMonth()->toDateString().' 23:59:59'])->sum('amount');
 
         // F60
         $billed = (int) $invoices()->whereDate('period', $month->toDateString())->sum('amount_due');
@@ -102,8 +104,14 @@ class DashboardController extends Controller
             'cash_main' => $balance(Fund::Main),
             'cash_reserve' => $balance(Fund::Reserve),
             'expenses_month' => $spent,
-            'net_result_month' => $collected - $spent,
+            // F113 / RG23 : le résultat net exclut les dépenses refacturées (simple avance d'argent)
+            'net_result_month' => $collected - (int) $expenses()->where('rebill_mode', 'none')
+                ->whereBetween('spent_at', [$month->startOfMonth()->toDateString(), $month->endOfMonth()->toDateString().' 23:59:59'])->sum('amount'),
             'pending_payments_count' => $payments()->where('status', PaymentStatus::Declared)->count(),
+            // F64 : dépenses en attente de validation ; F114 : cautions détenues (hors caisse)
+            'pending_expenses_count' => Expense::whereIn('property_id', $propertyIds)->where('status', ExpenseStatus::Pending)->count(),
+            'deposits_held' => (int) Lease::where('status', 'active')->whereHas('unit', fn ($q) => $q->whereIn('property_id', $propertyIds))->sum('deposit_amount'),
+            'open_maintenance_count' => MaintenanceRequest::whereIn('property_id', $propertyIds)->where('status', '!=', 'resolved')->count(),
             'chart' => $chart,
             'properties' => $byProperty,
         ]);

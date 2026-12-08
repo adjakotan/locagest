@@ -26,7 +26,7 @@ class TenantController extends Controller
     /** F21 : recherche par nom ou téléphone. */
     public function index(Request $request)
     {
-        $tenants = $request->user()->tenants()
+        $tenants = Tenant::visibleTo($request->user())
             ->select('tenants.*')
             ->selectRaw(self::BALANCE_SQL, [InvoiceStatus::Paid->value])
             ->when($request->query('search'), fn ($q, $s) => $q->where(fn ($q) => $q->where('full_name', 'like', "%$s%")->orWhere('phone', 'like', "%$s%")))
@@ -39,7 +39,9 @@ class TenantController extends Controller
 
     public function store(StoreTenantRequest $request): JsonResponse
     {
-        $tenant = $request->user()->tenants()->create($request->validated());
+        $data = $request->validated();
+        unset($data['owner_id']);
+        $tenant = Tenant::create([...$data, 'owner_id' => $request->tenantOwnerId()]);
 
         return (new TenantResource($tenant))->response()->setStatusCode(201);
     }
@@ -65,7 +67,9 @@ class TenantController extends Controller
     public function update(StoreTenantRequest $request, Tenant $tenant): TenantResource
     {
         $this->authorize('update', $tenant);
-        $tenant->update($request->validated());
+        $data = $request->validated();
+        unset($data['owner_id']);
+        $tenant->update($data);
 
         return new TenantResource($tenant);
     }

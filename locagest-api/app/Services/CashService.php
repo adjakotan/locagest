@@ -71,7 +71,10 @@ class CashService
         return DB::transaction(function () use ($property, $amount, $by, $note) {
             $property = $this->lock($property);
 
-            return $this->withdrawFrom($property, Fund::Main, $amount, MovementType::OwnerWithdrawal, $by, ['note' => $note]);
+            $m = $this->withdrawFrom($property, Fund::Main, $amount, MovementType::OwnerWithdrawal, $by, ['note' => $note]);
+            ActivityLogger::log($by, $property, 'cash.withdrawal', 'Retrait du propriétaire : '.ActivityLogger::money($amount), $m);
+
+            return $m;
         });
     }
 
@@ -83,6 +86,7 @@ class CashService
             $to = $from === Fund::Main ? Fund::Reserve : Fund::Main;
             $this->withdrawFrom($property, $from, $amount, MovementType::Transfer, $by, ['note' => $note]);
             $this->movement($property, $to, 'in', $amount, MovementType::Transfer, $by, ['note' => $note]);
+            ActivityLogger::log($by, $property, 'cash.transfer', 'Transfert de '.ActivityLogger::money($amount).' : '.mb_strtolower($from->label()).' → '.mb_strtolower($to->label()));
         });
     }
 }

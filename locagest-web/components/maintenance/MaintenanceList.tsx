@@ -10,12 +10,16 @@ import { applyServerErrors, errorMessage } from "@/lib/forms";
 import { Plus } from "lucide-react";
 import { Alert, Badge, Button, Empty, Field, Input, Loading, Modal, PageHeader, Pagination, Select, Textarea } from "@/components/ui";
 import type { MaintenanceRequest, Paginated, Property } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 type Form = { property_id: string; unit_id: string; title: string; description: string; priority: string; photo: FileList };
 
 /** F80–F83 : liste et création des signalements (locataire ou propriétaire). */
 export function MaintenanceList({ asOwner }: { asOwner: boolean }) {
   const [f, setF] = useState({ status: "", page: 1 });
+  const { can } = usePerms();
+  // F81 : statut modifiable par le propriétaire ou le gestionnaire « signalements » du bien.
+  const manage = (r: MaintenanceRequest) => asOwner && can("can_handle_maintenance", r.property?.id);
   const { data, loading, error, reload } = useApi<Paginated<MaintenanceRequest>>(`/maintenance-requests${qs(f)}`);
   const properties = useApi<Paginated<Property>>(asOwner ? "/properties?per_page=200" : null);
   const [creating, setCreating] = useState(false);
@@ -82,12 +86,12 @@ export function MaintenanceList({ asOwner }: { asOwner: boolean }) {
               <p className="mt-2 whitespace-pre-line text-sm text-slate-700">{r.description}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {r.has_photo && <Button variant="secondary" className="py-1.5" onClick={() => download(`/maintenance-requests/${r.id}/photo`, undefined, true)}>Voir la photo</Button>}
-                {asOwner && r.status === "open" && <Button variant="secondary" className="py-1.5" onClick={() => setStatus(r, "in_progress")}>Prendre en charge</Button>}
-                {asOwner && r.status !== "resolved" && <Button variant="success" className="py-1.5" onClick={() => setStatus(r, "resolved")}>Marquer résolu</Button>}
-                {asOwner && r.status !== "resolved" && (
+                {manage(r) && r.status === "open" && <Button variant="secondary" className="py-1.5" onClick={() => setStatus(r, "in_progress")}>Prendre en charge</Button>}
+                {manage(r) && r.status !== "resolved" && <Button variant="success" className="py-1.5" onClick={() => setStatus(r, "resolved")}>Marquer résolu</Button>}
+                {asOwner && can("can_record_expenses", r.property?.id) && r.status !== "resolved" && (
                   <Link href={`/owner/expenses/new?property=${r.property?.id}&request=${r.id}`} className="inline-flex items-center rounded-lg px-3 py-1.5 text-sm text-brand-700 hover:bg-brand-50">Enregistrer la dépense de réparation</Link>
                 )}
-                {asOwner && r.status === "resolved" && <Button variant="ghost" className="py-1.5" onClick={() => setStatus(r, "open")}>Rouvrir</Button>}
+                {manage(r) && r.status === "resolved" && <Button variant="ghost" className="py-1.5" onClick={() => setStatus(r, "open")}>Rouvrir</Button>}
               </div>
             </div>
           ))}

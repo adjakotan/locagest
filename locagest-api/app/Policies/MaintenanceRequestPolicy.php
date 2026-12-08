@@ -13,9 +13,9 @@ class MaintenanceRequestPolicy
             || ($user->isTenant() && $request->tenant && $request->tenant->user_id === $user->id);
     }
 
-    /** F81 : seul le propriétaire (et plus tard le gestionnaire) change le statut. */
+    /** F81 : le propriétaire ou le gestionnaire « signalements » change le statut. */
     public function update(User $user, MaintenanceRequest $request): bool
     {
-        return $user->canAccessProperty($request->property);
+        return $user->canAccessProperty($request->property, 'can_handle_maintenance');
     }
 }

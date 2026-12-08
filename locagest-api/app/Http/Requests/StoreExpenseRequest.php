@@ -28,6 +28,9 @@ class StoreExpenseRequest extends FormRequest
             'description' => ['nullable', 'string', 'max:2000'],
             'funded_from' => ['required', Rule::enum(Fund::class)],
             'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            // F106 / F107 / RG24 : refacturation aux locataires
+            'rebill_mode' => ['nullable', Rule::in(['none', 'equal', 'by_rent', 'single'])],
+            'rebill_lease_id' => ['nullable', 'required_if:rebill_mode,single', 'integer', 'exists:leases,id'],
         ];
     }
 }

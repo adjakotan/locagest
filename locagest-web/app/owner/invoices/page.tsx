@@ -8,6 +8,7 @@ import { currentMonth, date, INVOICE_STATUSES, money } from "@/lib/format";
 import { errorMessage } from "@/lib/forms";
 import { Alert, Badge, Button, Cell, Empty, Input, Loading, PageHeader, Pagination, Row, Select, Table } from "@/components/ui";
 import type { Invoice, Paginated, Property } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 // F45 : liste filtrable des factures (mois, bien, statut).
 function InvoicesList() {
@@ -18,6 +19,7 @@ function InvoicesList() {
   const properties = useApi<Paginated<Property>>("/properties?per_page=200");
   const [msg, setMsg] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [generating, setGenerating] = useState(false);
+  const { can } = usePerms();
 
   const generate = async () => {
     setGenerating(true);
@@ -40,7 +42,7 @@ function InvoicesList() {
       <PageHeader
         title="Factures"
         subtitle="Créées automatiquement chaque mois pour chaque bail en cours"
-        actions={<Button variant="secondary" loading={generating} onClick={generate} title="Même traitement que la tâche automatique quotidienne">Générer les factures du mois</Button>}
+        actions={can("can_record_payments") && <Button variant="secondary" loading={generating} onClick={generate} title="Même traitement que la tâche automatique quotidienne">Générer les factures du mois</Button>}
       />
       {msg && <div className="mb-4"><Alert kind={msg.kind}>{msg.text}</Alert></div>}
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">

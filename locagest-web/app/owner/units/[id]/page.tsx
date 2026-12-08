@@ -6,9 +6,11 @@ import { useApi } from "@/hooks/useApi";
 import { date, money } from "@/lib/format";
 import { Alert, Badge, Card, Cell, Empty, LinkButton, Loading, PageHeader, Row, Table } from "@/components/ui";
 import type { Unit } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 // F34 : historique des baux d'un logement.
 export default function UnitPage() {
+  const { can } = usePerms();
   const { id } = useParams<{ id: string }>();
   const { data, loading, error } = useApi<{ data: Unit }>(`/units/${id}`);
   if (loading) return <Loading />;
@@ -21,7 +23,7 @@ export default function UnitPage() {
         back={`/owner/properties/${u.property_id}`}
         title={u.label}
         subtitle={<><Link href={`/owner/properties/${u.property_id}`} className="hover:underline">{u.property?.name}</Link> · {u.type_label} · {money(u.default_rent)}/mois</>}
-        actions={u.status === "vacant" ? <LinkButton href={`/owner/leases/new?unit=${u.id}`}>Créer un bail</LinkButton> : <LinkButton href={`/owner/leases/${u.active_lease?.id}`} variant="secondary">Voir le bail en cours</LinkButton>}
+        actions={u.status === "vacant" ? can("can_manage_leases", u.property_id) && <LinkButton href={`/owner/leases/new?unit=${u.id}`}>Créer un bail</LinkButton> : <LinkButton href={`/owner/leases/${u.active_lease?.id}`} variant="secondary">Voir le bail en cours</LinkButton>}
       />
       <div className="mb-4"><Badge status={u.status}>{u.status_label}</Badge></div>
       <Card title="Historique des baux">

@@ -13,6 +13,7 @@ import { applyServerErrors, errorMessage } from "@/lib/forms";
 import { InvoiceDocuments } from "@/components/InvoiceDocuments";
 import { Plus } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Loading, Modal, PageHeader, Select } from "@/components/ui";
+import { usePerms } from "@/lib/perms";
 import type { Invoice, Payment } from "@/types";
 
 const paymentSchema = z.object({
@@ -31,6 +32,7 @@ const itemSchema = z.object({
 export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
   const { data, loading, error, reload } = useApi<{ data: Invoice }>(`/invoices/${id}`);
+  const { can } = usePerms();
   const [modal, setModal] = useState<"payment" | "item" | null>(null);
   const [formError, setFormError] = useState("");
   const [actionMsg, setActionMsg] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -41,6 +43,7 @@ export default function InvoicePage() {
   if (loading && !data) return <Loading />;
   if (error || !data) return <Alert>{error}</Alert>;
   const inv = data.data;
+  const canPay = can("can_record_payments", inv.lease?.unit?.property?.id);
 
   // F41 : 3 clics — « Enregistrer un paiement » (montant prérempli) → « Valider ».
   const openPayment = () => {
@@ -104,7 +107,7 @@ export default function InvoicePage() {
         back="/owner/invoices"
         title={`Facture ${inv.invoice_number}`}
         subtitle={<>{inv.period_label} · <Link href={`/owner/tenants/${inv.lease?.tenant?.id}`} className="hover:underline">{inv.lease?.tenant?.full_name}</Link> · {inv.lease?.unit?.label} — {inv.lease?.unit?.property?.name}</>}
-        actions={inv.status !== "paid" && <Button onClick={openPayment}><Plus className="h-4 w-4" />Enregistrer un paiement</Button>}
+        actions={canPay && inv.status !== "paid" && <Button onClick={openPayment}><Plus className="h-4 w-4" />Enregistrer un paiement</Button>}
       />
       <div className="space-y-6">
         {actionMsg && <Alert kind={actionMsg.kind}>{actionMsg.text}</Alert>}
@@ -118,12 +121,15 @@ export default function InvoicePage() {
         <InvoiceDocuments invoice={inv} share />
 
         {/* F46 / F47 */}
-        <Card title="Détail de la facture" action={inv.status !== "paid" && <Button variant="secondary" className="py-1.5" onClick={() => { setFormError(""); setModal("item"); }}><Plus className="h-4 w-4" />Ajouter une ligne</Button>}>
+        <Card title="Détail de la facture" action={canPay && inv.status !== "paid" && <Button variant="secondary" className="py-1.5" onClick={() => { setFormError(""); setModal("item"); }}><Plus className="h-4 w-4" />Ajouter une ligne</Button>}>
           <table className="w-full text-sm">
             <tbody className="divide-y divide-slate-100">
               {inv.items?.map((it) => (
                 <tr key={it.id}>
-                  <td className="py-2.5">{it.label}<span className="ml-2 text-xs text-slate-400">{it.type_label}</span></td>
+                  <td className="py-2.5">
+                    {it.label}<span className="ml-2 text-xs text-slate-400">{it.type_label}</span>
+                    {it.rebill && <span className="block text-xs text-violet-700">Refacturation : {it.rebill.category} de {money(it.rebill.expense_total)}, {it.rebill.mode_label.toLowerCase()}{it.rebill.shares_count > 1 ? ` (${it.rebill.shares_count} parts)` : ""}</span>}
+                  </td>
                   <td className={`py-2.5 text-right tabular-nums ${it.amount < 0 ? "text-red-600" : ""}`}>{money(it.amount)}</td>
                 </tr>
               ))}
@@ -152,11 +158,11 @@ export default function InvoicePage() {
                     {p.has_proof && <Button variant="ghost" className="py-1" onClick={() => download(`/payments/${p.id}/proof`, undefined, true)}>Preuve</Button>}
                     {p.status === "declared" && (
                       <>
-                        <Button variant="success" className="py-1" onClick={() => confirmPayment(p, true)}>Confirmer</Button>
-                        <Button variant="ghostDanger" className="py-1" onClick={() => confirmPayment(p, false)}>Refuser</Button>
+                        {canPay && <Button variant="success" className="py-1" onClick={() => confirmPayment(p, true)}>Confirmer</Button>}
+                        {canPay && <Button variant="ghostDanger" className="py-1" onClick={() => confirmPayment(p, false)}>Refuser</Button>}
                       </>
                     )}
-                    {p.status === "confirmed" && <Button variant="ghostDanger" className="py-1" onClick={() => cancelPayment(p)}>Annuler</Button>}
+                    {canPay && p.status === "confirmed" && <Button variant="ghostDanger" className="py-1" onClick={() => cancelPayment(p)}>Annuler</Button>}
                   </div>
                 </li>
               ))}

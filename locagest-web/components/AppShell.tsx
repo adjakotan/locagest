@@ -4,15 +4,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Banknote, Building2, ClipboardCheck, DoorOpen, FileSignature, Home, LayoutDashboard, LogOut,
-  Menu, ReceiptText, Users, Wallet, Wrench, X, type LucideIcon,
+  Banknote, Building2, ClipboardCheck, DoorOpen, FileBarChart, FileSignature, History, Home, LayoutDashboard, LogOut,
+  Menu, PiggyBank, ReceiptText, Repeat, Split, UserCog, Users, Wallet, Wrench, X, type LucideIcon,
 } from "lucide-react";
 import { homeFor, useAuth } from "@/lib/auth";
-import type { Role } from "@/types";
+import { usePerms } from "@/lib/perms";
+import type { Permission, Role } from "@/types";
+import { NotificationBell } from "./NotificationBell";
 import { Logo } from "./Logo";
 import { cn, Loading } from "./ui";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+// ownerOnly : réservé au propriétaire ; perm : visible pour un gestionnaire qui a cette permission sur au moins un bien.
+type NavItem = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean; perm?: Permission };
 type NavGroup = { title?: string; items: NavItem[] };
 
 // US 1.4 : le menu n'affiche que les liens prévus pour le rôle connecté.
@@ -32,7 +35,7 @@ const NAV: Record<"owner" | "tenant", NavGroup[]> = {
       title: "Loyers",
       items: [
         { href: "/owner/invoices", label: "Factures", icon: ReceiptText },
-        { href: "/owner/payments", label: "Paiements à confirmer", icon: ClipboardCheck },
+        { href: "/owner/payments", label: "Paiements à confirmer", icon: ClipboardCheck, perm: "can_record_payments" },
       ],
     },
     {
@@ -40,7 +43,18 @@ const NAV: Record<"owner" | "tenant", NavGroup[]> = {
       items: [
         { href: "/owner/cash", label: "Caisse", icon: Wallet },
         { href: "/owner/expenses", label: "Dépenses", icon: Banknote },
+        { href: "/owner/rebilling", label: "Refacturation", icon: Split },
+        { href: "/owner/budgets", label: "Budgets", icon: PiggyBank, ownerOnly: true },
+        { href: "/owner/recurring", label: "Dépenses récurrentes", icon: Repeat, ownerOnly: true },
+        { href: "/owner/reports", label: "Rapports", icon: FileBarChart, ownerOnly: true },
+      ],
+    },
+    {
+      title: "Suivi",
+      items: [
         { href: "/owner/maintenance", label: "Signalements", icon: Wrench },
+        { href: "/owner/managers", label: "Gestionnaires", icon: UserCog, ownerOnly: true },
+        { href: "/owner/activity", label: "Journal d'activité", icon: History },
       ],
     },
   ],
@@ -64,6 +78,7 @@ export function AppShell({ children, roles }: { children: React.ReactNode; roles
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const { isOwner, can } = usePerms();
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -77,7 +92,9 @@ export function AppShell({ children, roles }: { children: React.ReactNode; roles
     return <Loading />;
   }
 
-  const groups = NAV[user.role === "tenant" ? "tenant" : "owner"];
+  const groups = NAV[user.role === "tenant" ? "tenant" : "owner"]
+    .map((g) => ({ ...g, items: g.items.filter((i) => (i.ownerOnly ? isOwner : i.perm ? can(i.perm) : true)) }))
+    .filter((g) => g.items.length);
   const home = homeFor(user.role);
   const isActive = (href: string) => (href === home ? pathname === href : pathname === href || pathname.startsWith(href + "/"));
 
@@ -133,9 +150,12 @@ export function AppShell({ children, roles }: { children: React.ReactNode; roles
       {/* En-tête (téléphone) */}
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-white/10 bg-brand-900 px-4 lg:hidden">
         <Link href={home}><Logo light /></Link>
+        <div className="flex items-center gap-1">
+        <NotificationBell light />
         <button onClick={() => setOpen(!open)} className="rounded-lg p-2 text-white hover:bg-white/10" aria-label="Menu" aria-expanded={open}>
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
+        </div>
       </header>
       {open && (
         <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setOpen(false)}>
@@ -145,7 +165,10 @@ export function AppShell({ children, roles }: { children: React.ReactNode; roles
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <div className="mb-2 hidden justify-end lg:flex"><NotificationBell /></div>
+        {children}
+      </main>
     </div>
   );
 }

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreUnitRequest;
 use App\Http\Resources\UnitResource;
 use App\Models\Property;
 use App\Models\Unit;
+use App\Services\UnitImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -79,5 +80,15 @@ class UnitController extends Controller
         $unit->delete();
 
         return response()->json(['message' => 'Logement supprimé.']);
+    }
+
+    /** F15 : import de logements depuis un fichier CSV / Excel (tout ou rien). */
+    public function import(Request $request, Property $property, UnitImportService $importer): JsonResponse
+    {
+        $this->authorize('update', $property);
+        $request->validate(['file' => ['required', 'file', 'max:5120', 'mimes:csv,txt,xlsx,xls,ods']]);
+        $result = $importer->import($property, $request->file('file'), $request->user());
+
+        return response()->json(['message' => $result['created'].' logement(s) importé(s).', ...$result], 201);
     }
 }

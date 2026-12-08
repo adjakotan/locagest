@@ -7,19 +7,21 @@ import { qs } from "@/lib/api";
 import { Plus } from "lucide-react";
 import { Alert, Empty, Input, LinkButton, Loading, PageHeader, Pagination } from "@/components/ui";
 import type { Paginated, Property } from "@/types";
+import { usePerms } from "@/lib/perms";
 
 export default function PropertiesPage() {
+  const { isOwner } = usePerms();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const { data, loading, error } = useApi<Paginated<Property>>(`/properties${qs({ search, page })}`);
 
   return (
     <>
-      <PageHeader title="Mes biens" subtitle="Immeubles, maisons, cours…" actions={<LinkButton href="/owner/properties/new"><Plus className="h-4 w-4" />Nouveau bien</LinkButton>} />
+      <PageHeader title="Mes biens" subtitle="Immeubles, maisons, cours…" actions={isOwner && <LinkButton href="/owner/properties/new"><Plus className="h-4 w-4" />Nouveau bien</LinkButton>} />
       <Input placeholder="Rechercher par nom, ville ou quartier…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="mb-4 sm:max-w-sm" />
       {loading && !data ? <Loading /> : error ? <Alert>{error}</Alert> : data && data.data.length === 0 ? (
         <Empty title={search ? "Aucun bien ne correspond." : "Vous n'avez pas encore de bien."}>
-          {!search && <LinkButton href="/owner/properties/new">Ajouter mon premier bien</LinkButton>}
+          {!search && isOwner && <LinkButton href="/owner/properties/new">Ajouter mon premier bien</LinkButton>}
         </Empty>
       ) : (
         <>

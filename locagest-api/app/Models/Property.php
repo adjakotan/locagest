@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class Property extends Model
 {
@@ -43,10 +45,46 @@ class Property extends Model
         return $this->hasMany(Expense::class);
     }
 
-    /** Biens visibles par l'utilisateur (RG01). */
-    public function scopeVisibleTo(Builder $query, User $user): Builder
+    public function managers(): BelongsToMany
     {
-        return $query->where('owner_id', $user->id);
+        return $this->belongsToMany(User::class, 'property_managers')
+            ->withPivot(array_keys(PropertyManager::PERMISSIONS))
+            ->withTimestamps();
+    }
+
+    public function managerAssignments(): HasMany
+    {
+        return $this->hasMany(PropertyManager::class);
+    }
+
+    public function budgets(): HasMany
+    {
+        return $this->hasMany(Budget::class);
+    }
+
+    /** Biens visibles par l'utilisateur (RG01) ; pour un gestionnaire, éventuellement avec une permission (F07). */
+    public function scopeVisibleTo(Builder $query, User $user, ?string $permission = null): Builder
+    {
+        if ($user->isManager()) {
+            return $query->whereIn('properties.id', PropertyManager::where('user_id', $user->id)
+                ->when($permission, fn ($q) => $q->where($permission, true))
+                ->select('property_id'));
+        }
+        if ($user->isOwner()) {
+            return $query->where('properties.owner_id', $user->id);
+        }
+
+        return $query->whereRaw('1 = 0');
+    }
+
+    /** Utilisateurs à prévenir pour ce bien : le propriétaire + les gestionnaires ayant la permission. */
+    public function notifiables(?string $permission = null): Collection
+    {
+        $managers = $permission
+            ? $this->managers()->wherePivot($permission, true)->get()
+            : collect();
+
+        return collect([$this->owner])->filter()->merge($managers)->unique('id')->values();
     }
 
     /** F14 : taux d'occupation en % (entier). */
